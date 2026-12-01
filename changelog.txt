@@ -1,4 +1,5 @@
 #changelog
-# Note: this is diffrent then changelog.md because this is what is shown on servers when the plugin auto updates
+# Note: this is different then changelog.md because this is what is shown on servers when the plugin auto updates
+
 [1.9.5]
 Too much was changed to fit inside of here, read all changes on GitHub https://github.com/nsharp-collab/AvAAntiCheat/releases/tag/V.1.9.5
