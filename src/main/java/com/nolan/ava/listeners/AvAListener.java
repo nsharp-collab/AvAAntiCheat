@@ -13,9 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
+ 
 package com.nolan.ava.listeners;
-
+ 
 import com.nolan.ava.AvAAntiCheat;
 import com.nolan.ava.checks.ChatCheck;
 import com.nolan.ava.checks.CombatChecks;
@@ -31,8 +31,12 @@ import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -55,17 +59,19 @@ import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.util.Vector;
-
+ 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
-
+ 
 /**
  * Wires every Bukkit event this plugin cares about to the appropriate check
  * or piece of plugin state.
  */
 public class AvAListener implements Listener, PluginMessageListener {
-
+ 
     private final AvAAntiCheat plugin;
     private final MovementChecks movementChecks;
     private final CombatChecks combatChecks;
@@ -73,7 +79,9 @@ public class AvAListener implements Listener, PluginMessageListener {
     private final DupeCheck dupeCheck;
     private final PacketChecks packetChecks;
     private final MoveSimulator moveSimulator;
-
+    /** Brand often arrives before PlayerJoinEvent creates PlayerData on 1.20.2+. */
+    private final Map<UUID, String> pendingClientBrands = new ConcurrentHashMap<>();
+ 
     public AvAListener(AvAAntiCheat plugin,
                        MovementChecks movementChecks,
                        CombatChecks combatChecks,
@@ -88,32 +96,66 @@ public class AvAListener implements Listener, PluginMessageListener {
         this.packetChecks = packetChecks;
         this.moveSimulator = moveSimulator;
     }
-
+ 
     @Override
     public void onPluginMessageReceived(String channel, Player player, byte[] message) {
         if (channel.equals("minecraft:brand")) {
             try {
-                int length = message[0] & 0xFF;
-                if (length <= 0 || 1 + length > message.length) return;
-                String brand = new String(message, 1, length, StandardCharsets.UTF_8);
-
+                String brand = readBrandString(message);
+                if (brand == null || brand.isBlank()) return;
+ 
                 PlayerData data = plugin.getPlayerData(player.getUniqueId());
                 if (data != null) {
                     data.clientBrand = brand;
+                } else {
+                    pendingClientBrands.put(player.getUniqueId(), brand);
                 }
             } catch (Exception e) {
                 // If the packet format is weird, fail silently
             }
         }
     }
-
+ 
+    /**
+     * Minecraft brand payload is a VarInt-prefixed UTF-8 string.
+     */
+    private static String readBrandString(byte[] message) {
+        if (message == null || message.length == 0) return null;
+        int index = 0;
+        int length = 0;
+        int shift = 0;
+        while (index < message.length) {
+            byte b = message[index++];
+            length |= (b & 0x7F) << shift;
+            if ((b & 0x80) == 0) break;
+            shift += 7;
+            if (shift > 35) return null;
+        }
+        if (length <= 0 || index + length > message.length) return null;
+        return new String(message, index, length, StandardCharsets.UTF_8);
+    }
+ 
+    private static String readApiClientBrand(Player player) {
+        // Paper exposes getClientBrandName(); Spigot API does not — call via reflection.
+        try {
+            Object brand = player.getClass().getMethod("getClientBrandName").invoke(player);
+            return brand != null ? brand.toString() : null;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+ 
+    private boolean isUnknownBrand(String brand) {
+        return brand == null || brand.isBlank() || brand.equalsIgnoreCase("Unknown");
+    }
+ 
     @EventHandler
     public void onPlayerCommand(PlayerCommandPreprocessEvent event) {
         if (!plugin.isCheckCombatEnabled() || (plugin.getCurrentAntiCheatMode() != 1 && plugin.getCurrentAntiCheatMode() != 3)) return;
-
+ 
         Player player = event.getPlayer();
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
-
+ 
         if (data != null && data.isInCombat()) {
             String command = event.getMessage().toLowerCase(java.util.Locale.ROOT).trim();
             String base = command.split("\\s+")[0];
@@ -127,17 +169,17 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     @EventHandler
     public void onBlockPlace(BlockPlaceEvent event) {
         if (plugin.getCurrentAntiCheatMode() == 0) return;
         Player player = event.getPlayer();
         if (plugin.shouldBypassChecks(player)) return;
         if (player.getGameMode().toString().contains("CREATIVE") || player.getGameMode().toString().contains("SPECTATOR")) return;
-
+ 
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data == null) return;
-
+ 
         long now = System.currentTimeMillis();
         if (now - data.scaffoldWindowStart > 1000L) {
             data.scaffoldWindowStart = now;
@@ -145,7 +187,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             return;
         }
         data.scaffoldPlaceCount++;
-
+ 
         int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
         int placeCap = 12 + Math.min(8, ping / 50);
         if (data.scaffoldPlaceCount > placeCap) {
@@ -162,18 +204,18 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     @EventHandler
     public void onInventoryClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player)) return;
         Player player = (Player) event.getWhoClicked();
-
+ 
         if (player.getGameMode().toString().contains("CREATIVE") || player.getGameMode().toString().contains("SPECTATOR")) return;
-
+ 
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data != null) {
             dupeCheck.checkInventoryClick(event, data);
-
+ 
             if (player.isSprinting() && !player.isFlying() && !player.isGliding()) {
                 handleInventoryWalk(event, player, data);
             } else if (data.inventoryWalkStreak > 0) {
@@ -181,7 +223,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     /**
      * Soft by default: severity (check-severity.inventory-walk) controls when we cancel.
      * 1-3 = log/warn only; 4-5 = cancel after a streak; 6-8 = cancel sooner.
@@ -189,7 +231,7 @@ public class AvAListener implements Listener, PluginMessageListener {
     private void handleInventoryWalk(InventoryClickEvent event, Player player, PlayerData data) {
         int severity = plugin.getInventoryWalkSeverity();
         data.inventoryWalkStreak++;
-
+ 
         int cancelAfter;
         if (severity <= 3) {
             cancelAfter = Integer.MAX_VALUE; // never cancel at soft settings
@@ -200,12 +242,12 @@ public class AvAListener implements Listener, PluginMessageListener {
         } else {
             cancelAfter = 1;
         }
-
+ 
         if (data.inventoryWalkStreak == 1 || data.inventoryWalkStreak % 4 == 0) {
             plugin.logToFile(player.getName(),
                     "InventoryWalk streak=" + data.inventoryWalkStreak + " severity=" + severity);
         }
-
+ 
         if (data.inventoryWalkStreak >= cancelAfter) {
             event.setCancelled(true);
             if (data.inventoryWalkStreak == cancelAfter || data.inventoryWalkStreak % 3 == 0) {
@@ -214,35 +256,50 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
             return;
         }
-
+ 
         if (severity <= 3 && data.inventoryWalkStreak >= 6 && data.inventoryWalkStreak % 6 == 0) {
             player.sendMessage(plugin.getPrefix() + ChatColor.YELLOW
                     + "Warning: inventory use while sprinting looks suspicious.");
         }
     }
-
+ 
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player)) return;
         Player player = (Player) event.getPlayer();
-
+ 
         if (player.getGameMode().toString().contains("CREATIVE") || player.getGameMode().toString().contains("SPECTATOR")) return;
-
+ 
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data != null) {
             dupeCheck.checkInventoryClose(event, data);
         }
     }
-
+ 
+    /** Issue #21: block bone meal on malformed small dripleaf (player). */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDripleafInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
+        Player player = event.getPlayer();
+        if (plugin.shouldBypassChecks(player)) return;
+        dupeCheck.checkDripleafFertilize(event, plugin.getPlayerData(player.getUniqueId()));
+    }
+ 
+    /** Issue #21: block dispenser bone meal on malformed small dripleaf. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onDripleafDispense(BlockDispenseEvent event) {
+        dupeCheck.checkDripleafDispense(event);
+    }
+ 
     @EventHandler
     public void onPlayerRegisterChannel(PlayerRegisterChannelEvent event) {
         if (!plugin.isCheckModsEnabled() || plugin.getCurrentAntiCheatMode() == 0) return;
-
+ 
         Player player = event.getPlayer();
         if (plugin.shouldBypassChecks(player)) return;
-
+ 
         String channel = event.getChannel().toLowerCase();
-
+ 
         for (String banned : plugin.getBannedMods()) {
             if (banned == null || banned.length() < 3) continue; // avoid short-string false positives
             if (channel.contains(banned.toLowerCase())) {
@@ -258,19 +315,47 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         UUID playerId = player.getUniqueId();
-
-        plugin.putPlayerData(playerId, new PlayerData());
+ 
+        PlayerData joined = new PlayerData();
+        String pendingBrand = pendingClientBrands.remove(playerId);
+        if (!isUnknownBrand(pendingBrand)) {
+            joined.clientBrand = pendingBrand;
+        } else {
+            String apiBrand = readApiClientBrand(player);
+            if (!isUnknownBrand(apiBrand)) {
+                joined.clientBrand = apiBrand;
+            }
+        }
+        plugin.putPlayerData(playerId, joined);
         String ip = "unknown";
         if (player.getAddress() != null && player.getAddress().getAddress() != null) {
             ip = player.getAddress().getHostString();
         }
-        plugin.logToFile(player.getName(), "Player joined (IP: " + ip + ")");
-
+        plugin.logToFile(player.getName(), "Player joined (IP: " + ip + ", Brand: " + joined.clientBrand + ")");
+ 
+        // Brand can also arrive slightly after join; retry briefly if still unknown.
+        if (isUnknownBrand(joined.clientBrand)) {
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (!player.isOnline()) return;
+                PlayerData data = plugin.getPlayerData(playerId);
+                if (data == null || !isUnknownBrand(data.clientBrand)) return;
+                String latePending = pendingClientBrands.remove(playerId);
+                if (!isUnknownBrand(latePending)) {
+                    data.clientBrand = latePending;
+                    return;
+                }
+                String apiBrand = readApiClientBrand(player);
+                if (!isUnknownBrand(apiBrand)) {
+                    data.clientBrand = apiBrand;
+                }
+            }, 40L);
+        }
+ 
         if (player.hasPermission("ava.admin") && plugin.getUpdateManager().isUpdateAvailable()) {
             plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
                 player.sendMessage(plugin.getPrefix() + ChatColor.RED + ChatColor.BOLD + "AVA ANTICHEAT UPDATE AVAILABLE!");
@@ -284,7 +369,7 @@ public class AvAListener implements Listener, PluginMessageListener {
                 }
             }, 60L);
         }
-
+ 
         if (plugin.getCurrentAntiCheatMode() == 1 || plugin.getCurrentAntiCheatMode() == 3) {
             if (plugin.getCombatLoggedPlayers().contains(playerId)) {
                 plugin.getServer().getScheduler().runTask(plugin, () -> {
@@ -296,18 +381,18 @@ public class AvAListener implements Listener, PluginMessageListener {
                 });
             }
         }
-
+ 
         if (plugin.isCheckPacketEnabled()) {
             packetChecks.logUnavailableOnce();
         }
     }
-
+ 
     @EventHandler
     public void onPlayerTeleport(PlayerTeleportEvent event) {
         Player player = event.getPlayer();
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data == null) return;
-
+ 
         // Short grace so /home, portals, chorus, plugin TPs don't trip movement checks.
         long graceMs = 1500L;
         PlayerTeleportEvent.TeleportCause cause = event.getCause();
@@ -325,36 +410,36 @@ public class AvAListener implements Listener, PluginMessageListener {
         data.spiderTicks = 0;
         moveSimulator.applyKnockbackHint(data, player.getVelocity());
     }
-
+ 
     @EventHandler
     public void onPlayerMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
-
+ 
         if (player.getGameMode().toString().contains("CREATIVE") || player.getGameMode().toString().contains("SPECTATOR")) return;
         if (event.getTo() == null) return;
-
+ 
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data != null) {
             // Run MoveSimulator before flight updates wasOnGround (jump detection needs prior ground).
             moveSimulator.onPlayerMove(event, data);
-
+ 
             movementChecks.checkSpider(event, data);
             movementChecks.checkFlight(event, data);
             movementChecks.checkSpeed(event, data);
             movementChecks.checkPhase(event, data);
-
+ 
             // Experimental packet Bukkit fallback — no-op when disabled / PE hooks active
             packetChecks.onPlayerMove(event, data);
-
+ 
             if (data.isRiptiding && MovementChecks.isServerOnGround(player)) data.isRiptiding = false;
-
+ 
             if (data.isWindBursting && MovementChecks.isServerOnGround(player)
                     && (System.currentTimeMillis() - data.lastBreezeBoostTime > 1000)) {
                 data.isWindBursting = false;
             }
         }
     }
-
+ 
     @EventHandler
     public void onGlideToggle(EntityToggleGlideEvent event) {
         if (event.getEntity() instanceof Player) {
@@ -368,7 +453,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     @EventHandler
     public void onPlayerRiptide(PlayerRiptideEvent event) {
         Player player = event.getPlayer();
@@ -382,7 +467,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             moveSimulator.applyKnockbackHint(data, player.getVelocity());
         }
     }
-
+ 
     @EventHandler
     public void onEntityDamage(EntityDamageEvent event) {
         if (event.getEntity() instanceof Player) {
@@ -397,7 +482,7 @@ public class AvAListener implements Listener, PluginMessageListener {
                     data.isWindBursting = true;
                     data.flyViolations = 0;
                 }
-
+ 
                 if (event.getCause() == EntityDamageEvent.DamageCause.FALL) {
                     data.tookFallDamage = true;
                     data.lastFallDamageTime = System.currentTimeMillis();
@@ -408,19 +493,19 @@ public class AvAListener implements Listener, PluginMessageListener {
                         durationMs = Math.max(durationMs, 1000L);
                     }
                 }
-
+ 
                 data.extendVelocityExempt(durationMs);
             }
         }
     }
-
+ 
     @EventHandler
     public void onProjectileHit(ProjectileHitEvent event) {
         Projectile proj = event.getEntity();
-
+ 
         if (proj.getType().name().contains("WIND_CHARGE") || proj.getType().name().contains("BREEZE")) {
             Location hitLoc = proj.getLocation();
-
+ 
             for (Player p : plugin.getServer().getOnlinePlayers()) {
                 if (p.getWorld().equals(hitLoc.getWorld()) && p.getLocation().distanceSquared(hitLoc) < 20.25) {
                     PlayerData data = plugin.getPlayerData(p.getUniqueId());
@@ -434,7 +519,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     @EventHandler
     public void onPlayerVelocity(org.bukkit.event.player.PlayerVelocityEvent event) {
         PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
@@ -447,7 +532,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             moveSimulator.applyKnockbackHint(data, vel);
         }
     }
-
+ 
     @EventHandler
     public void onPlayerChat(AsyncPlayerChatEvent event) {
         PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
@@ -455,17 +540,17 @@ public class AvAListener implements Listener, PluginMessageListener {
             chatCheck.checkSpam(event, data);
         }
     }
-
+ 
     @EventHandler
     public void onPlayerAnimate(PlayerAnimationEvent event) {
         if (event.getAnimationType() != PlayerAnimationType.ARM_SWING) return;
         Player player = event.getPlayer();
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data == null) return;
-
+ 
         data.lastSwingTime = System.currentTimeMillis();
     }
-
+ 
     @EventHandler
     public void onEntityDamageByEntity(EntityDamageByEntityEvent event) {
         if (event.getEntity() instanceof Player) {
@@ -473,7 +558,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             PlayerData victimData = plugin.getPlayerData(victim.getUniqueId());
             if (victimData != null) {
                 victimData.extendVelocityExempt(Math.min(800L, Math.max(250L, (long) (event.getFinalDamage() * 45))));
-
+ 
                 String damagerType = event.getDamager().getType().name();
                 if (damagerType.contains("BREEZE") || damagerType.contains("WIND_CHARGE")) {
                     victimData.lastBreezeBoostTime = System.currentTimeMillis();
@@ -484,23 +569,23 @@ public class AvAListener implements Listener, PluginMessageListener {
                 }
             }
         }
-
+ 
         if (plugin.getCurrentAntiCheatMode() != 1 && plugin.getCurrentAntiCheatMode() != 3) return;
         if (!plugin.isCheckCombatEnabled()) return;
-
+ 
         if (event.getDamager() instanceof Player) {
             Player attacker = (Player) event.getDamager();
             PlayerData attackerData = plugin.getPlayerData(attacker.getUniqueId());
             if (attackerData != null) {
                 long now = System.currentTimeMillis();
                 attackerData.lastCombatActivityTime = now;
-
+ 
                 if (event.getEntity() == attacker) {
                     attackerData.isRiptiding = false;
                     attackerData.isWindBursting = false;
                     return;
                 }
-
+ 
                 if (com.nolan.ava.util.BlockUtils.isHighMobilityItem(attacker)) {
                     attackerData.isWindBursting = true;
                     attackerData.flyViolations = 0;
@@ -514,7 +599,7 @@ public class AvAListener implements Listener, PluginMessageListener {
                 attackerData.lastDamageTime = now;
             }
         }
-
+ 
         // Combat-tag for melee and projectile shooters (arrows, tridents, etc.).
         if (event.getEntity() instanceof Player) {
             Player victim = (Player) event.getEntity();
@@ -527,18 +612,18 @@ public class AvAListener implements Listener, PluginMessageListener {
                     attacker = (Player) proj.getShooter();
                 }
             }
-
+ 
             if (attacker != null && !attacker.equals(victim)) {
                 long now = System.currentTimeMillis();
                 long combatEndTimestamp = now + TimeUnit.SECONDS.toMillis(plugin.getCombatTimeoutSeconds());
-
+ 
                 PlayerData victimData = plugin.getPlayerData(victim.getUniqueId());
                 if (victimData != null) {
                     victimData.combatEndTime = combatEndTimestamp;
                     victimData.lastAttacker = attacker.getUniqueId();
                     victimData.lastCombatActivityTime = now;
                 }
-
+ 
                 PlayerData attackerData = plugin.getPlayerData(attacker.getUniqueId());
                 if (attackerData != null) {
                     attackerData.combatEndTime = combatEndTimestamp;
@@ -548,31 +633,31 @@ public class AvAListener implements Listener, PluginMessageListener {
             }
         }
     }
-
+ 
     @EventHandler
     public void onPlayerDeath(PlayerDeathEvent event) {
         Player player = event.getEntity();
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
-
+ 
         if (data != null) {
             data.combatEndTime = 0;
-
+ 
             if (data.combatBossBar != null) {
                 data.combatBossBar.removeAll();
                 data.combatBossBar = null;
             }
-
+ 
             if (data.lastAttacker != null) {
                 PlayerData attackerData = plugin.getPlayerData(data.lastAttacker);
                 if (attackerData != null && attackerData.lastAttacker != null && attackerData.lastAttacker.equals(player.getUniqueId())) {
                     attackerData.combatEndTime = 0;
                     attackerData.lastAttacker = null;
-
+ 
                     if (attackerData.combatBossBar != null) {
                         attackerData.combatBossBar.removeAll();
                         attackerData.combatBossBar = null;
                     }
-
+ 
                     Player attacker = plugin.getServer().getPlayer(data.lastAttacker);
                     if (attacker != null && attacker.isOnline()) {
                         String clearMsg = ChatColor.GREEN + "Combat ended (Opponent died).";
@@ -587,17 +672,17 @@ public class AvAListener implements Listener, PluginMessageListener {
             data.lastAttacker = null;
         }
     }
-
+ 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
-
+ 
         if (data != null && data.combatBossBar != null) {
             data.combatBossBar.removeAll();
             data.combatBossBar = null;
         }
-
+ 
         if (plugin.isCheckCombatEnabled() && (plugin.getCurrentAntiCheatMode() == 1 || plugin.getCurrentAntiCheatMode() == 3)) {
             if (data != null && data.isInCombat()) {
                 for (ItemStack item : player.getInventory().getContents()) {
@@ -605,14 +690,16 @@ public class AvAListener implements Listener, PluginMessageListener {
                         player.getWorld().dropItemNaturally(player.getLocation(), item);
                     }
                 }
-
+ 
                 player.getInventory().clear();
-
+ 
                 plugin.markCombatLogger(player.getUniqueId());
                 plugin.killPlayer(player, plugin.getPvpLogReason());
             }
         }
+        pendingClientBrands.remove(player.getUniqueId());
         plugin.removePlayerData(player.getUniqueId());
         plugin.logToFile(player.getName(), "Player quit.");
     }
 }
+ 
