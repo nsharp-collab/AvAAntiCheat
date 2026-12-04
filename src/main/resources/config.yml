@@ -8,7 +8,7 @@ default-mode: 1
 check-updates: true
 auto-update: true
 
-# enable-logging: when true the plugin writes to `plugins/AvAAntiCheat/logs/`
+# enable-logging: when true the plugin writes to `plugins/AvAAntiCheat/logs/` 
 enable-logging: true
 
 # --- Advanced Logging Settings ---
