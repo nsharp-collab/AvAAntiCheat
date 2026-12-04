@@ -1,23 +1,25 @@
+//#This file has been modified by StoodMusic58914 (SM-Team organization leader, project leader of 'SM.SMP Minercraft Best SMP Server')!
+//If you have any questions, please submit a new issue and we will provide assistance and Fix as soon as possible
 /*
- * Copyright 2025-2026 AvA-Anti-Cheat Contributers 
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- *
- * This file has already been participated in by StoodMusic58914
- * This file already has SM.SMP and SM Team involved
- * Permission reserved for SM-Team:{
- * Anyone has power, but the prerequisite is to comply with: http://www.apache.org/licenses/LICENSE-2.0
- */
+- Copyright 2025-2026 AvA-Anti-Cheat Contributers
+-
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
+-
+- http://www.apache.org/licenses/LICENSE-2.0
+-
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
+-
+- This file has already been participated in by StoodMusic58914
+- This file already has SM.SMP and SM Team involved
+- Permission reserved for SM-Team:{
+- Anyone has power, but the prerequisite is to comply with: http://www.apache.org/licenses/LICENSE-2.0
+}*/
 package com.nolan.ava;
 
 import com.nolan.ava.checks.ChatCheck;
@@ -136,7 +138,9 @@ public class AvAAntiCheat extends JavaPlugin {
             }
         }
         logManager = new LogManager(this, logFolder, enableFileLogging, maxLogFiles);
-        updateManager = new UpdateManager(this, AC_VERSION, AC_PREFIX, false);
+        boolean checkUpdatesEnabled = getConfig().getBoolean("check-updates", true);
+        boolean autoUpdateEnabled = getConfig().getBoolean("auto-update", false);
+        updateManager = new UpdateManager(this, AC_VERSION, AC_PREFIX, checkUpdatesEnabled, autoUpdateEnabled);
         loadConfigValues();
         combatLoggersFile = new File(getDataFolder(), "combat-loggers.txt");
         loadCombatLoggers();
@@ -273,8 +277,12 @@ public class AvAAntiCheat extends JavaPlugin {
         currentAntiCheatMode = getConfig().getInt("default-mode", 1);
         enableFileLogging = getConfig().getBoolean("enable-logging", true);
         maxLogFiles = getConfig().getInt("max-logs", 20);
+        boolean checkUpdatesEnabled = getConfig().getBoolean("check-updates", true);
         boolean autoUpdateEnabled = getConfig().getBoolean("auto-update", false);
-        if (updateManager != null) updateManager.setAutoUpdateEnabled(autoUpdateEnabled);
+        if (updateManager != null) {
+            updateManager.setCheckUpdatesEnabled(checkUpdatesEnabled);
+            updateManager.setAutoUpdateEnabled(autoUpdateEnabled);
+        }
         if (logManager != null) logManager.updateSettings(enableFileLogging, maxLogFiles);
         checkFlightEnabled = getConfig().getBoolean("enabled-checks.flight", true);
         checkSpeedEnabled = getConfig().getBoolean("enabled-checks.speed", true);
