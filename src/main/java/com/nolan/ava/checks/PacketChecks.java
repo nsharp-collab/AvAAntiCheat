@@ -183,7 +183,10 @@ public class PacketChecks {
 
     public void onPlayerMove(PlayerMoveEvent event, PlayerData data) {
         if (!isEnabled()) return;
+        // 如果 PacketEvents 钩子已经挂上，就不再走 Bukkit 兜底移动检测
         if (packetHooksActive) return;
+
+        // 这里就是 1.8~1.21.11 通用 Bukkit 兜底分支
         if (!isBukkitFallbackSupported()) return;
 
         Player player = event.getPlayer();
