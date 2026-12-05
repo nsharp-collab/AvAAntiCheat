@@ -75,7 +75,6 @@ public class ChatCheck {
                 && timeElapsed < repeatWindow;
 
         if (!rateLimited && !repetitive) {
-            // Defer "allowed" bookkeeping to main thread as well
             plugin.getServer().getScheduler().runTask(plugin, () -> {
                 if (!player.isOnline()) return;
                 synchronized (data) {

@@ -1,5 +1,5 @@
 /*
-- Copyright 2025-2026 AvA-Anti-Cheat Contributers
+- Copyright 2025-2026 AvA-AntiCheat Contributers
 - 
 - Licensed under the Apache License, Version 2.0 (the "License");
 - you may not use this file except in compliance with the License.
@@ -22,11 +22,9 @@ import com.nolan.ava.util.BlockUtils;
 import com.nolan.ava.util.PredictionUtils;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
-import org.bukkit.Material;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
-import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.inventory.ItemStack;
@@ -70,6 +68,10 @@ public class MoveSimulator {
     private static final double SWIFT_SNEAK_SCALE = 0.15;
     private static final int PREDICTION_TICKS = 3;
     private static final double TICK_EPS = 1e-5;
+    private static final long KA_MIN_ATTACK_DELAY = 80;
+    private static final long KA_MAX_ATTACK_DELAY = 450;
+    private static final double KA_MAX_ANGLE_DEG = 90.0;
+    private static final int KA_STREAK_THRESHOLD = 6;
 
     private final AvAAntiCheat plugin;
 
@@ -273,6 +275,33 @@ public class MoveSimulator {
 
         data.wasOnGround = serverOnGround;
         syncState(data, to, obsDy);
+    }
+
+    public void checkKillaura(Player player, PlayerData data, long attackTime, double yaw, double pitch) {
+        if (!isEnabled() || plugin.shouldBypassChecks(player)) return;
+        if (plugin.getCurrentAntiCheatMode() == 0) return;
+
+        long delta = attackTime - data.kaLastAttackTime;
+        double angleDiff = Math.abs(yaw - data.kaLastYaw);
+        if (angleDiff > 180) angleDiff = 360 - angleDiff;
+
+        boolean invalidTiming = delta < KA_MIN_ATTACK_DELAY || delta > KA_MAX_ATTACK_DELAY;
+        boolean invalidAngle = angleDiff > KA_MAX_ANGLE_DEG;
+
+        if (invalidTiming || invalidAngle) {
+            data.kaViolationStreak++;
+            if (data.kaViolationStreak >= KA_STREAK_THRESHOLD) {
+                String log = "Killaura VIO | delta=" + delta + " angle=" + String.format("%.2f", angleDiff);
+                plugin.logToFile(player.getName(), log);
+                data.kaViolationStreak = 0;
+            }
+        } else {
+            data.kaViolationStreak = Math.max(0, data.kaViolationStreak - 1);
+        }
+
+        data.kaLastAttackTime = attackTime;
+        data.kaLastYaw = yaw;
+        data.kaLastPitch = pitch;
     }
 
     private Block findCollisionBlock(Player player, BoundingBox box) {

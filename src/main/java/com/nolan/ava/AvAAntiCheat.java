@@ -17,12 +17,15 @@ package com.nolan.ava;
 
 import com.nolan.ava.checks.ChatCheck;
 import com.nolan.ava.checks.CombatChecks;
+import com.nolan.ava.checks.ExtraChecks;
+import com.nolan.ava.checks.LagChecks;
 import com.nolan.ava.checks.MoveSimulator;
 import com.nolan.ava.checks.MovementChecks;
 import com.nolan.ava.checks.PacketChecks;
 import com.nolan.ava.commands.ACCommandExecutor;
 import com.nolan.ava.data.PlayerData;
 import com.nolan.ava.listeners.AvAListener;
+import com.nolan.ava.util.ConfigUpdater;
 import com.nolan.ava.util.HardwareManager;
 import com.nolan.ava.util.LogManager;
 import com.nolan.ava.util.UpdateManager;
@@ -57,7 +60,7 @@ public class AvAAntiCheat extends JavaPlugin {
     private static final String AC_VERSION = "1.9.5.5";
     private static final String AC_AUTHOR = "Nolan";
     public static final String PVP_LOG_REASON = "PvP Logging: Disconnected during combat";
-    private static final int CONFIG_VERSION = 6;
+    private static final int CONFIG_VERSION = 8;
 
     private int currentAntiCheatMode = 0;
     private boolean checkFlightEnabled = true;
@@ -70,6 +73,18 @@ public class AvAAntiCheat extends JavaPlugin {
     private boolean checkDupeEnabled = true;
     private boolean checkPacketEnabled = false;
     private boolean checkMoveSimulatorEnabled = false;
+    private boolean checkScaffoldEnabled = true;
+    private boolean checkExtraEnabled = true;
+    private boolean checkFakeLagEnabled = true;
+    private boolean debugEnabled = false;
+    private boolean autoConfigUpdate = true;
+    private boolean configPruneEnabled = true;
+    private int extraFlagCooldownMs = 400;
+    private long extraDecayMs = 4000L;
+    private long lagGapMs = 1200L;
+    private long lagCombatGapMs = 700L;
+    private int lagBurstPerSecond = 44;
+    private int lagNotifySeconds = 30;
     private boolean experimentalLogOnly = true;
     private List<String> bannedMods = new ArrayList<>();
     private double baseSpeedLimit = 0.36;
@@ -87,6 +102,7 @@ public class AvAAntiCheat extends JavaPlugin {
     private int multiAuraViolationLimit = 5;
     private int noFallViolationLimit = 5;
     private int scaffoldViolationLimit = 8;
+    private int extraViolationLimit = 10;
     private int flightSeverity = 5;
     private int speedSeverity = 5;
     private int spiderSeverity = 5;
@@ -118,7 +134,13 @@ public class AvAAntiCheat extends JavaPlugin {
         File logFolder = new File(getDataFolder(), "logs");
         if (!logFolder.exists()) logFolder.mkdirs();
         saveDefaultConfig();
-        if (getConfig().getInt("config-version", 0) < CONFIG_VERSION) {
+        autoConfigUpdate = getConfig().getBoolean("auto-config-update", true);
+        configPruneEnabled = getConfig().getBoolean("config-prune", true);
+        debugEnabled = getConfig().getBoolean("debug", false);
+
+        if (autoConfigUpdate) {
+            new ConfigUpdater(this).upgrade();
+        } else if (getConfig().getInt("config-version", 0) < CONFIG_VERSION) {
             getLogger().warning("Your config.yml is outdated! Renaming to config-old.yml and generating a fresh one...");
             File configFile = new File(getDataFolder(), "config.yml");
             File oldConfigFile = new File(getDataFolder(), "config-old.yml");
@@ -130,11 +152,15 @@ public class AvAAntiCheat extends JavaPlugin {
                 getLogger().severe("Failed to backup outdated config.yml!");
             }
         }
+
+        debugEnabled = getConfig().getBoolean("debug", false);
         logManager = new LogManager(this, logFolder, enableFileLogging, maxLogFiles);
         boolean checkUpdatesEnabled = getConfig().getBoolean("check-updates", true);
         boolean autoUpdateEnabled = getConfig().getBoolean("auto-update", false);
         updateManager = new UpdateManager(this, AC_VERSION, AC_PREFIX, checkUpdatesEnabled, autoUpdateEnabled);
         loadConfigValues();
+        debug("config loaded: mode=" + currentAntiCheatMode + " checks=" + getEnabledChecksString()
+                + " prune=" + configPruneEnabled + " autoUpdate=" + autoConfigUpdate);
         combatLoggersFile = new File(getDataFolder(), "combat-loggers.txt");
         loadCombatLoggers();
         if (enableFileLogging) logManager.setupLoggingSession();
@@ -150,7 +176,7 @@ public class AvAAntiCheat extends JavaPlugin {
         ChatCheck chatCheck = new ChatCheck(this);
         packetChecks = new PacketChecks(this);
         MoveSimulator moveSimulator = new MoveSimulator(this);
-        AvAListener listener = new AvAListener(this, movementChecks, combatChecks, chatCheck, packetChecks, moveSimulator);
+        AvAListener listener = new AvAListener(this, movementChecks, combatChecks, chatCheck, packetChecks, moveSimulator, new ExtraChecks(this), new LagChecks(this));
         getServer().getMessenger().registerIncomingPluginChannel(this, "minecraft:brand", listener);
         getServer().getMessenger().registerOutgoingPluginChannel(this, "BungeeCord");
         getServer().getPluginManager().registerEvents(listener, this);
@@ -287,6 +313,9 @@ public class AvAAntiCheat extends JavaPlugin {
         checkDupeEnabled = getConfig().getBoolean("enabled-checks.dupe", true);
         checkPacketEnabled = getConfig().getBoolean("enabled-checks.packet", false);
         checkMoveSimulatorEnabled = getConfig().getBoolean("enabled-checks.move-simulator", false);
+        checkScaffoldEnabled = getConfig().getBoolean("enabled-checks.scaffold", true);
+        checkExtraEnabled = getConfig().getBoolean("enabled-checks.extra", true);
+        checkFakeLagEnabled = getConfig().getBoolean("enabled-checks.fake-lag", true);
         experimentalLogOnly = getConfig().getBoolean("experimental.log-only", true);
         bannedMods = getConfig().getStringList("banned-mods");
         if (bannedMods == null) bannedMods = new ArrayList<>();
@@ -302,6 +331,13 @@ public class AvAAntiCheat extends JavaPlugin {
         multiAuraViolationLimit = getConfig().getInt("kick-limits.multi-aura", 5);
         noFallViolationLimit = getConfig().getInt("kick-limits.nofall", 5);
         scaffoldViolationLimit = getConfig().getInt("kick-limits.scaffold", 8);
+        extraViolationLimit = Math.max(2, getConfig().getInt("kick-limits.extra", 10));
+        extraFlagCooldownMs = Math.max(100, getConfig().getInt("extra-checks.flag-cooldown-ms", 400));
+        extraDecayMs = Math.max(1000L, getConfig().getLong("extra-checks.decay-ms", 4000L));
+        lagGapMs = Math.max(500L, getConfig().getLong("lag-checks.gap-ms", 1200L));
+        lagCombatGapMs = Math.max(200L, getConfig().getLong("lag-checks.combat-gap-ms", 700L));
+        lagBurstPerSecond = Math.max(22, getConfig().getInt("lag-checks.burst-per-second", 44));
+        lagNotifySeconds = Math.max(5, getConfig().getInt("lag-checks.notify-interval-seconds", 30));
         flightSeverity = normalizeSeverity(getConfig().getInt("check-severity.flight", 5));
         speedSeverity = normalizeSeverity(getConfig().getInt("check-severity.speed", 5));
         spiderSeverity = normalizeSeverity(getConfig().getInt("check-severity.spider", 5));
@@ -389,6 +425,9 @@ public class AvAAntiCheat extends JavaPlugin {
         if (checkSpamEnabled) sb.append("Spam, ");
         if (checkDupeEnabled) sb.append("Dupe, ");
         if (checkModsEnabled) sb.append("Mods, ");
+        if (checkScaffoldEnabled) sb.append("Scaffold, ");
+        if (checkExtraEnabled) sb.append("Extra, ");
+        if (checkFakeLagEnabled) sb.append("FakeLag, ");
         if (checkPacketEnabled) sb.append("Packet(exp), ");
         if (checkMoveSimulatorEnabled) sb.append("MoveSim(exp)");
         if (sb.length() == 0) return "None";
@@ -414,6 +453,7 @@ public class AvAAntiCheat extends JavaPlugin {
     }
 
     public void punishPlayer(Player player, String cheatType, int violations) {
+        debug("punish request " + player.getName() + " check=" + cheatType + " vl=" + violations);
         getServer().getScheduler().runTask(this, () -> {
             int limit = resolveKickLimit(cheatType);
             if (violations > limit && limit > 0) {
@@ -479,7 +519,7 @@ public class AvAAntiCheat extends JavaPlugin {
             case "multiaura" -> multiAuraViolationLimit;
             case "nofall" -> noFallViolationLimit;
             case "scaffold (place rate)" -> scaffoldViolationLimit;
-            default -> 0;
+            default -> extraViolationLimit;
         };
     }
 
@@ -563,6 +603,71 @@ public class AvAAntiCheat extends JavaPlugin {
 
     public boolean isCheckMoveSimulatorEnabled() {
         return checkMoveSimulatorEnabled;
+    }
+
+    public boolean isCheckScaffoldEnabled() {
+        return checkScaffoldEnabled;
+    }
+
+    public boolean isCheckExtraEnabled() {
+        return checkExtraEnabled;
+    }
+
+    public boolean isCheckFakeLagEnabled() {
+        return checkFakeLagEnabled;
+    }
+
+    public boolean isDebugEnabled() {
+        return debugEnabled;
+    }
+
+    public boolean isConfigPruneEnabled() {
+        return configPruneEnabled;
+    }
+
+    public int getConfigVersion() {
+        return CONFIG_VERSION;
+    }
+
+    public void debug(String message) {
+        if (!debugEnabled) return;
+        getLogger().info("[DEBUG] " + message);
+    }
+
+    public int getExtraViolationLimit() {
+        return extraViolationLimit;
+    }
+
+    public int getExtraFlagCooldownMs() {
+        return extraFlagCooldownMs;
+    }
+
+    public long getExtraDecayMs() {
+        return extraDecayMs;
+    }
+
+    public boolean isExtraCheckEnabled(String check) {
+        return getConfig().getBoolean("extra-checks." + check, true);
+    }
+
+    public long getLagGapMs() {
+        return lagGapMs;
+    }
+
+    public long getLagCombatGapMs() {
+        return lagCombatGapMs;
+    }
+
+    public int getLagBurstPerSecond() {
+        return lagBurstPerSecond;
+    }
+
+    public long getLagNotifyIntervalMs() {
+        return lagNotifySeconds * 1000L;
+    }
+
+    public boolean isLagCheckEnabled(String check) {
+        return getConfig().getBoolean("lag-checks." + check, true);
     }
 
     public boolean isExperimentalLogOnly() {
