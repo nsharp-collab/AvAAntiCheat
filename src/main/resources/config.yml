@@ -5,10 +5,13 @@ config-version: 6
 default-mode: 1
 
 # --- Update Settings ---
+
+#This setting allows the plugin to check for updates
 check-updates: true
+#This setting allows the plugin to automatically download the latest version
 auto-update: true
 
-# enable-logging: when true the plugin writes to `plugins/AvAAntiCheat/logs/` 
+# enable-logging: when true the plugin writes to `plugins/AvAAntiCheat/logs/`
 enable-logging: true
 
 # --- Advanced Logging Settings ---
