@@ -1,5 +1,3 @@
-## AvA Anti-Cheat default configuration
-
 # config-version: Do not touch this! The plugin uses it to detect if your config file is outdated.
 config-version: 6
 
@@ -7,9 +5,10 @@ config-version: 6
 default-mode: 1
 
 # --- Update Settings ---
-# If true, the plugin will download the latest .jar from GitHub when a version mismatch is found.
-# Verifies SHA-256 via GitHub Releases API digest (preferred) or AvAAntiCheat.jar.sha256 sidecar.
-# Checksum must match or install is aborted. Requires a server restart to apply.
+
+#This setting allows the plugin to check for updates
+check-updates: true
+#This setting allows the plugin to automatically download the latest version
 auto-update: true
 
 # enable-logging: when true the plugin writes to `plugins/AvAAntiCheat/logs/`
@@ -20,7 +19,6 @@ enable-logging: true
 # 20 means you will keep the last 20 startups/sessions.
 max-logs: 20
 
-# enabled-checks: Toggle specific checks on or off. 
 # This allows you to customize "Mode 1" or disable specific annoyances.
 enabled-checks:
   flight: true
@@ -66,7 +64,6 @@ check-severity:
 # NOTE: This only catches "honest" mods (like minimaps or world downloaders) that announce themselves.
 # Hacked clients (like Meteor or Wurst) lie to the server and say they are Vanilla, so they won't show up here!
 # Entries shorter than 3 characters are ignored to avoid false positives.
-# 
 # To find a mod's channel name, have a player join with the mod installed, and type: /ac mods <player>
 # You only need to type a part of the channel name here to ban it.
 banned-mods:

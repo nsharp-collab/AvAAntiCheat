@@ -24,7 +24,7 @@ jobs:
         run: mvn clean package
 
       - name: Publish to Modrinth and CurseForge
-        uses: Kirstein/mc-publish@v3.3
+        uses: Kir-Antipov/mc-publish@v3.3
         with:
           # --- Modrinth Configuration ---
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
@@ -35,7 +35,7 @@ jobs:
           curseforge-id: '1378249'
 
           # --- Plugin & Version Info ---
-          files: 'target/AvAAntiCheat*.jar' # Updated for Maven output directory
+          files: 'target/AvAAntiCheat*.jar'
           loaders: |
             paper
             spigot
