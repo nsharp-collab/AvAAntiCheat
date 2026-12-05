@@ -1,8 +1,6 @@
-//#This file has been modified by StoodMusic58914 (SM-Team organization leader, project leader of 'SM.SMP Minercraft Best SMP Server')!
-//If you have any questions, please submit a new issue and we will provide assistance and Fix as soon as possible
 /*
 - Copyright 2025-2026 AvA-Anti-Cheat Contributers
-- 
+-
 - Licensed under the Apache License, Version 2.0 (the "License");
 - you may not use this file except in compliance with the License.
 - You may obtain a copy of the License at
@@ -14,11 +12,6 @@
 - WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 - See the License for the specific language governing permissions and
 - limitations under the License.
--
-- This file has already been participated in by StoodMusic58914
-- This file already has SM.SMP and SM Team involved
-- Permission reserved for SM-Team:{
-- Anyone has power, but the prerequisite is to comply with: http://www.apache.org/licenses/LICENSE-2.0
 }*/
 package com.nolan.ava;
 
