@@ -13,8 +13,6 @@
 - See the License for the specific language governing permissions and
 - limitations under the License.
 */
-//#This file has been modified by StoodMusic58914 (SM-Team organization leader, project leader of 'SM.SMP Minercraft Best SMP Server')!
-//If you have any questions, please submit a new issue and we will provide assistance and Fix as soon as possible
 package com.nolan.ava.checks;
 
 import com.nolan.ava.AvAAntiCheat;
@@ -183,10 +181,7 @@ public class PacketChecks {
 
     public void onPlayerMove(PlayerMoveEvent event, PlayerData data) {
         if (!isEnabled()) return;
-        // 如果 PacketEvents 钩子已经挂上，就不再走 Bukkit 兜底移动检测
         if (packetHooksActive) return;
-
-        // 这里就是 1.8~1.21.11 通用 Bukkit 兜底分支
         if (!isBukkitFallbackSupported()) return;
 
         Player player = event.getPlayer();
