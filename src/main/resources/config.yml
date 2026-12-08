@@ -1,5 +1,16 @@
 # config-version: Do not touch this! The plugin uses it to detect if your config file is outdated.
-config-version: 6
+config-version: 8
+
+# auto-config-update: merge new keys into this file on startup and correct the version number.
+# Existing values are kept, only missing keys are added.
+auto-config-update: true
+
+# config-prune: delete keys from this file that no longer exist in the default config.
+# Turn this off if you keep your own custom keys here.
+config-prune: true
+
+# debug: print check decisions and config changes to the server console.
+debug: false
 
 # default-mode: plugin startup mode (0=Disabled, 1=All, 2=Flight, 3=PvP, 4=Chat Spam)
 default-mode: 1
@@ -27,8 +38,13 @@ enabled-checks:
   phase: true
   chat-spam: true
   combat: true
-  mod-detector: true
+  mod-detector: false
   dupe: true
+  scaffold: true
+  # Extra checks: movement quirks, combat behaviour, action-rate and interaction sanity.
+  extra: true
+  # Fake lag / packet gap telemetry. Records only, never punishes.
+  fake-lag: true
   # Experimental packet checks. DEFAULT OFF.
   # Requires the PacketEvents plugin installed (softdepend, like Geyser).
   # Only enable on Minecraft 1.21.11 for now — other 1.21.x builds are untested.
@@ -36,6 +52,78 @@ enabled-checks:
   packet: false
   # Experimental move simulator — leave false unless testing.
   move-simulator: false
+
+# Extra checks. Each line is one check: true = on, false = off.
+extra-checks:
+  # how long one check keeps quiet after it already counted (ms) for this long before it can count again (ms)
+  flag-cooldown-ms: 400
+  # each counter drops by one every N ms by one every N ms
+  decay-ms: 4000
+  WaterWalk: true      # walking on water
+  NoWeb: true          # moving fast inside cobwebs
+  FastLadder: true     # climbing ladders too fast
+  Step: true           # stepping up too high
+  HighJump: true       # jumping higher than normal
+  Hover: true          # hanging in the air
+  FastFall: true       # falling faster than normal
+  AirJump: true        # jumping in mid air
+  JumpBoost: true      # jump boost higher than the potion allows
+  IceAccel: true       # speeding up on ice
+  SneakSpeed: true     # moving too fast while sneaking
+  SprintGain: true     # sprint speed while airborne
+  DistanceJump: true   # one move over 8 blocks
+  VerticalSnap: true   # sudden vertical teleport
+  FallReset: true      # falling without fall distance
+  IceJump: true        # jumping high on ice
+  EntityBoost: true    # pushed by an entity to fly
+  WaterJump: true      # jumping out of water
+  AirStill: true       # frozen in the air
+  ElytraHover: true    # hovering with elytra
+  BadPosition: true    # broken coordinates
+  BadRotation: true    # broken rotation
+  SneakSprint: true    # sneaking while sprinting
+  BurstHit: true       # several hits in one tick
+  HitRate: true        # too many hits per second
+  NoSwing: true        # attacking without swinging
+  RotationSnap: true   # instant turn on attack
+  PerfectAim: true     # aim locked on the target
+  HitBehind: true      # hitting behind your back
+  LookDownHit: true    # hitting while looking at the ground
+  TargetSwitch: true   # switching targets too fast
+  UseAttack: true      # attacking while eating
+  LockedAim: true      # aim never moves
+  ReachVertical: true  # vertical reach
+  FastBow: true        # shooting the bow too fast
+  WeakBow: true        # full arrow without drawing
+  ChestSteal: true     # chest clicks too fast
+  DropSpam: true       # dropping items too fast
+  Nuker: true          # breaking blocks too fast
+  FarBreak: true       # breaking blocks out of reach
+  UseSpam: true        # using items too fast
+  GhostHand: true      # interacting out of reach
+  SlotSpam: true       # switching hotbar too fast
+  CommandSpam: true    # sending commands too fast
+  TabSpam: true        # tab completing too fast
+  VelocityCancel: true # cancelling knockback
+  TeleportSpam: true   # teleporting too fast
+  Timer: true          # game running too fast
+  SwingSpam: true      # swinging too fast
+
+# Fake lag checks. true = on, false = off. They only log, never punish.
+lag-checks:
+  # silence between move packets that counts as a stall (ms)
+  gap-ms: 1200
+  # shorter silence that still looks wrong right after damage (ms)
+  combat-gap-ms: 700
+  # move packets in one second that count as a burst
+  burst-per-second: 44
+  # seconds between two operator notices for the same player
+  notify-interval-seconds: 30
+  LagGap: true         # stops sending move packets
+  LagRepeat: true      # sends the same packet again
+  LagCombat: true      # stops packets right after damage
+  LagVertical: true    # freezes vertical movement
+  LagBurst: true       # sends a backlog of packets
 
 # When true, experimental checks (packet / move-simulator) only log residuals and never punish.
 experimental:
@@ -132,6 +220,7 @@ kick-limits:
   multi-aura: 5
   nofall: 5
   scaffold: 8
+  extra: 10
 
 # Commands run as console when a player exceeds a kick-limit.
 # Placeholders: %player% %uuid% %check% %vl% %limit% %reason%
