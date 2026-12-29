@@ -41,6 +41,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityToggleGlideEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -179,8 +180,23 @@ public class AvAListener implements Listener, PluginMessageListener {
  
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data == null) return;
- 
+
         long now = System.currentTimeMillis();
+        dupeCheck.checkDripleafPlace(event, data);
+        if (event.isCancelled()) return;
+        if (now < data.inventoryResyncUntil) return;
+
+        int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
+        double reachLimit = 6.5;
+        reachLimit += Math.min(0.8, ping / 250.0);
+        if (com.nolan.ava.util.PingUtils.isGeyserPlayer(player)) reachLimit += 0.35;
+        if (event.getBlock().getLocation().add(0.5, 0.5, 0.5)
+                .distance(player.getEyeLocation()) > reachLimit) {
+            event.setCancelled(true);
+            plugin.logToFile(player.getName(), "CHECK:Desync blocked out-of-reach block placement");
+            return;
+        }
+ 
         if (now - data.scaffoldWindowStart > 1000L) {
             data.scaffoldWindowStart = now;
             data.scaffoldPlaceCount = 1;
@@ -680,7 +696,7 @@ public class AvAListener implements Listener, PluginMessageListener {
  
         if (data != null && data.combatBossBar != null) {
             data.combatBossBar.removeAll();
-            data.combatBossBar = null;
+            data.comcombatBossBar = null;
         }
  
         if (plugin.isCheckCombatEnabled() && (plugin.getCurrentAntiCheatMode() == 1 || plugin.getCurrentAntiCheatMode() == 3)) {
@@ -701,5 +717,23 @@ public class AvAListener implements Listener, PluginMessageListener {
         plugin.removePlayerData(player.getUniqueId());
         plugin.logToFile(player.getName(), "Player quit.");
     }
+
+    @EventHandler
+    public void onInventoryDrag(InventoryDragEvent event) {
+        if (!(event.getWhoClicked() instanceof Player)) return;
+        Player player = (Player) event.getWhoClicked();
+        PlayerData data = plugin.getPlayerData(player.getUniqueId());
+        if (data != null) dupeCheck.checkInventoryDrag(event, data);
+    }
+
+    @EventHandler
+    public void onItemDrop(PlayerDropItemEvent event) {
+        PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
+        if (data != null) dupeCheck.checkItemDrop(event, data);
+    }
+
+    @EventHandler
+    public void onItemPickup(EntityPickupItemEvent event) {
+        dupeCheck.checkItemPickup(event);
+    }
 }
- 

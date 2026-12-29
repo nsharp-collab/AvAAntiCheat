@@ -19,7 +19,9 @@ package com.nolan.ava.checks;
 import com.nolan.ava.AvAAntiCheat;
 import com.nolan.ava.data.PlayerData;
 import com.nolan.ava.util.BlockUtils;
+import com.nolan.ava.util.PingUtils;
 import com.nolan.ava.util.PredictionUtils;
+import com.nolan.ava.prediction.PredictionEngine;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.attribute.Attribute;
@@ -91,19 +93,23 @@ public class MoveSimulator {
             gravity = gravityAttr.getValue();
         }
 
-        double expectedDy = (data.simVelY - gravity) * DRAG;
         boolean serverOnGround = MovementChecks.isServerOnGround(player);
-        if (data.wasOnGround && !serverOnGround && obsDy > 0.0) {
-            double jump = 0.42;
+        boolean takeoff = data.wasOnGround && !serverOnGround && obsDy > 0.0;
+        double jump = 0.42;
+        if (takeoff) {
             AttributeInstance jumpAttr = player.getAttribute(Attribute.GENERIC_JUMP_STRENGTH);
             if (jumpAttr != null) {
                 jump = Math.max(0.3, jumpAttr.getValue());
             }
-            expectedDy = Math.max(expectedDy, jump);
         }
 
-        double predictedHorizontal = PredictionUtils.predictGroundSpeed(
-                data.lastHorizontalDistance, data.averageHorizontalSpeed, data.horizontalSpeedVariance);
+        PredictionEngine.VerticalPrediction vertical = PredictionEngine.predictVertical(
+                data.simVelY, gravity, serverOnGround, takeoff, jump);
+        double expectedDy = vertical.velocityY();
+
+        PredictionEngine.HorizontalPrediction horizontal = PredictionEngine.predictHorizontal(
+                data.lastHorizontalDistance, data.averageHorizontalSpeed,
+                data.horizontalSpeedVariance, plugin.getBaseSpeedLimit());
         double attrCap = plugin.getBaseSpeedLimit();
         AttributeInstance moveAttr = player.getAttribute(Attribute.GENERIC_MOVEMENT_SPEED);
         if (moveAttr != null) {
@@ -111,13 +117,17 @@ public class MoveSimulator {
         }
         double obsHorizontal = Math.hypot(obsDx, obsDz);
 
+        int ping = PingUtils.getPlayerPing(player);
+        double lagMargin = PredictionEngine.getLagMargin(ping, PingUtils.getServerTps(), plugin.getFlightSeverity());
         double verticalResidual = Math.abs(obsDy - expectedDy);
-        double horizontalResidual = Math.max(0.0, obsHorizontal - Math.max(predictedHorizontal, attrCap));
+        double horizontalResidual = Math.max(0.0, obsHorizontal
+                - Math.max(horizontal.limit(), attrCap) - lagMargin);
 
         data.simResidualAverage = PredictionUtils.exponentialMovingAverage(
                 data.simResidualAverage, verticalResidual + horizontalResidual, 0.25);
 
-        if (verticalResidual > 0.35 || horizontalResidual > 0.45) {
+        if (verticalResidual > vertical.uncertainty() + lagMargin
+                || horizontalResidual > 0.45 + lagMargin) {
             data.simMismatchStreak++;
             if (data.simMismatchStreak >= 8) {
                 String msg = "EXPERIMENTAL MoveSimulator residual V=" + String.format("%.3f", verticalResidual)

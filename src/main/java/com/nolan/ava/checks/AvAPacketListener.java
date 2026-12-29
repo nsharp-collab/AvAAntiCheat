@@ -24,6 +24,7 @@ import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientIn
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientPlayerFlying;
 import com.nolan.ava.AvAAntiCheat;
 import com.nolan.ava.data.PlayerData;
+import com.nolan.ava.prediction.PredictionEngine;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.entity.Player;
@@ -90,7 +91,10 @@ public class AvAPacketListener extends PacketListenerAbstract {
             data.packetWindowStartMs = now;
 
             // Vanilla clients send ~20 flying packets/s; sustained high rates are timer-like.
-            if (count > 45) {
+            int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
+            double lagMargin = PredictionEngine.getLagMargin(ping, com.nolan.ava.util.PingUtils.getServerTps(), 5);
+            int timerThreshold = 45 + (int) Math.round(lagMargin * 20.0);
+            if (count > timerThreshold) {
                 String msg = "EXPERIMENTAL PacketChecks (PE) timer: flying/s=" + count;
                 plugin.logToFile(player.getName(), msg);
                 if (!plugin.isExperimentalLogOnly()) {
@@ -114,7 +118,11 @@ public class AvAPacketListener extends PacketListenerAbstract {
             boolean serverGround = MovementChecks.isServerOnGround(player);
             if (clientGroundFlag != serverGround) {
                 pd.onGroundMismatchStreak++;
-                if (pd.onGroundMismatchStreak >= 20) {
+                int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
+                double lagMargin = PredictionEngine.getLagMargin(ping,
+                        com.nolan.ava.util.PingUtils.getServerTps(), 5);
+                int mismatchThreshold = 20 + (int) Math.round(lagMargin * 50.0);
+                if (pd.onGroundMismatchStreak >= mismatchThreshold) {
                     plugin.logToFile(player.getName(),
                             "EXPERIMENTAL PacketChecks (PE) onGround mismatch streak="
                                     + pd.onGroundMismatchStreak
@@ -139,7 +147,11 @@ public class AvAPacketListener extends PacketListenerAbstract {
                 boolean micro = !duplicate && (dx + dy + dz) < 1.0E-4;
                 if (duplicate || micro) {
                     data.duplicateMoveStreak++;
-                    if (data.duplicateMoveStreak >= 25) {
+                    int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
+                    double lagMargin = PredictionEngine.getLagMargin(ping,
+                            com.nolan.ava.util.PingUtils.getServerTps(), 5);
+                    int duplicateThreshold = 25 + (int) Math.round(lagMargin * 40.0);
+                    if (data.duplicateMoveStreak >= duplicateThreshold) {
                         plugin.logToFile(player.getName(),
                                 "EXPERIMENTAL PacketChecks (PE) duplicate/micro move streak="
                                         + data.duplicateMoveStreak);

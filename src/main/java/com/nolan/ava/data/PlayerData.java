@@ -125,6 +125,14 @@ public class PlayerData {
     public double simResidualAverage = 0.0;
     public int simMismatchStreak = 0;
 
+    public long inventoryClickWindowStart = System.currentTimeMillis();
+    public int inventoryClickCount = 0;
+    public int inventoryMismatchStreak = 0;
+    public long inventoryResyncUntil = 0;
+    public int inventoryDragCount = 0;
+    public long inventoryDragWindowStart = System.currentTimeMillis();
+    public int itemDropMismatchStreak = 0;
+
     public boolean isInCombat() {
         return System.currentTimeMillis() < combatEndTime;
     }

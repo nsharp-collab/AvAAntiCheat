@@ -21,6 +21,7 @@ import com.nolan.ava.data.PlayerData;
 import com.nolan.ava.util.BlockUtils;
 import com.nolan.ava.util.PingUtils;
 import com.nolan.ava.util.PredictionUtils;
+import com.nolan.ava.prediction.PredictionEngine;
 import org.bukkit.ChatColor;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
@@ -199,7 +200,10 @@ public class MovementChecks {
 
         if (isHighPower) {
             if (!serverOnGround && !wasOnGround && deltaY > 0 && data.airborneTicks > 1) {
-                double expectedY = PredictionUtils.predictAirborneVertical(data.lastDeltaY, data.averageVerticalDelta);
+                PredictionEngine.VerticalPrediction vertical = PredictionEngine.predictVertical(
+                        data.lastDeltaY, PredictionEngine.DEFAULT_GRAVITY,
+                        serverOnGround, false, 0.42);
+                double expectedY = vertical.velocityY();
                 int ping = PingUtils.getPlayerPing(player);
                 double severityScale = 1.0 + (5 - plugin.getFlightSeverity()) * 0.06;
                 double pingMargin = (ping > 300) ? 0.05 : 0.0;
@@ -413,9 +417,11 @@ public class MovementChecks {
         speedLimit += lagLimit;
         speedLimit += 0.05;
 
-        double predictedHorizontal = PredictionUtils.predictGroundSpeed(
-                data.lastHorizontalDistance, data.averageHorizontalSpeed, data.horizontalSpeedVariance);
-        // Hard-cap: EMA prediction must not raise the allowed ceiling above the attribute-aware limit
+        PredictionEngine.HorizontalPrediction horizontal = PredictionEngine.predictHorizontal(
+                data.lastHorizontalDistance, data.averageHorizontalSpeed,
+                data.horizontalSpeedVariance, speedLimit);
+        double predictedHorizontal = horizontal.predictedDistance();
+
         double adaptiveLimit = speedLimit;
 
         if (!isHighPower && horizontalDistance < (speedLimit * 0.8)) {
