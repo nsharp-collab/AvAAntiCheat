@@ -26,6 +26,9 @@ import com.nolan.ava.data.PlayerData;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -36,6 +39,7 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.event.block.BlockPlaceEvent;
  
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,7 +59,52 @@ public class DupeCheck {
  
     public void checkInventoryClick(InventoryClickEvent event, PlayerData data) {
         if (!plugin.isCheckDupeEnabled()) return;
-        // Reserved for future window-click sequence validation.
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (player.getGameMode().toString().contains("CREATIVE")
+                || player.getGameMode().toString().contains("SPECTATOR")
+                || data == null) return;
+
+        long now = System.currentTimeMillis();
+        if (now < data.inventoryResyncUntil) {
+            event.setCancelled(true);
+            return;
+        }
+
+        if (now - data.inventoryClickWindowStart >= 1000L) {
+            data.inventoryClickWindowStart = now;
+            data.inventoryClickCount = 0;
+        }
+        data.inventoryClickCount++;
+
+        ItemStack cursor = event.getCursor();
+        ItemStack current = event.getCurrentItem();
+        boolean cursorInvalid = cursor != null && cursor.getType() != Material.AIR
+                && (cursor.getAmount() < 1 || cursor.getAmount() > cursor.getMaxStackSize());
+        boolean currentInvalid = current != null && current.getType() != Material.AIR
+                && (current.getAmount() < 1 || current.getAmount() > current.getMaxStackSize());
+
+        if (cursorInvalid || currentInvalid) {
+            data.inventoryMismatchStreak++;
+        } else {
+            data.inventoryMismatchStreak = Math.max(0, data.inventoryMismatchStreak - 1);
+        }
+
+        boolean burst = data.inventoryClickCount > 80;
+        if (burst || data.inventoryMismatchStreak >= 4) {
+            event.setCancelled(true);
+            plugin.logToFile(player.getName(), "CHECK:Dupe blocked inventory desync"
+                    + " Clicks/s=" + data.inventoryClickCount
+                    + " Mismatch=" + data.inventoryMismatchStreak);
+            if (data.inventoryMismatchStreak >= 4) {
+                data.dupeViolations++;
+                if (plugin.getDupeSeverity() >= 6) {
+                    plugin.punishPlayer(player, "item duplication", data.dupeViolations);
+                }
+            }
+            data.inventoryMismatchStreak = 2;
+            data.inventoryResyncUntil = now + 500L;
+            player.updateInventory();
+        }
     }
  
     public void checkInventoryClose(InventoryCloseEvent event, PlayerData data) {
@@ -72,6 +121,9 @@ public class DupeCheck {
             if (!player.isOnline()) return;
             player.updateInventory();
         }, 1L);
+        if (data == null) return;
+        data.inventoryResyncUntil = System.currentTimeMillis() + 750L;
+        data.inventoryMismatchStreak = 0;
     }
  
     /**
@@ -96,6 +148,7 @@ public class DupeCheck {
         if (player.getGameMode().toString().contains("CREATIVE") || player.getGameMode().toString().contains("SPECTATOR")) {
             return;
         }
+        if (player.getEyeLocation().distance(block.getLocation().add(0.5, 0.5, 0.5)) > 6.5) return;
         if (!isMalformedDripleaf(block)) return;
  
         event.setCancelled(true);
@@ -192,5 +245,87 @@ public class DupeCheck {
  
     private boolean isBoneMeal(ItemStack item) {
         return item != null && item.getType() == Material.BONE_MEAL;
+    }
+
+    public void checkInventoryDrag(InventoryDragEvent event, PlayerData data) {
+        if (!plugin.isCheckDupeEnabled() || data == null) return;
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        if (player.getGameMode().toString().contains("CREATIVE")
+                || player.getGameMode().toString().contains("SPECTATOR")) return;
+
+        long now = System.currentTimeMillis();
+        if (now < data.inventoryResyncUntil) {
+            event.setCancelled(true);
+            return;
+        }
+        if (now - data.inventoryDragWindowStart >= 1000L) {
+            data.inventoryDragWindowStart = now;
+            data.inventoryDragCount = 0;
+        }
+        data.inventoryDragCount++;
+
+        ItemStack oldCursor = event.getOldCursor();
+        boolean invalidCursor = oldCursor != null && oldCursor.getType() != Material.AIR
+                && (oldCursor.getAmount() < 1 || oldCursor.getAmount() > oldCursor.getMaxStackSize());
+        if (invalidCursor || data.inventoryDragCount > 60) {
+            event.setCancelled(true);
+            data.inventoryMismatchStreak++;
+            data.inventoryResyncUntil = now + 750L;
+            player.updateInventory();
+            plugin.logToFile(player.getName(), "CHECK:Dupe blocked inventory drag desync"
+                    + " Drags/s=" + data.inventoryDragCount
+                    + " Mismatch=" + data.inventoryMismatchStreak);
+        }
+    }
+
+    public void checkItemDrop(PlayerDropItemEvent event, PlayerData data) {
+        if (!plugin.isCheckDupeEnabled() || data == null) return;
+        Player player = event.getPlayer();
+        ItemStack item = event.getItemDrop().getItemStack();
+        if (item == null || item.getType() == Material.AIR) return;
+        if (item.getAmount() < 1 || item.getAmount() > item.getMaxStackSize()) {
+            event.setCancelled(true);
+            data.itemDropMismatchStreak++;
+            data.inventoryResyncUntil = System.currentTimeMillis() + 750L;
+            player.updateInventory();
+            plugin.logToFile(player.getName(), "CHECK:Dupe blocked invalid dropped stack");
+        } else {
+            data.itemDropMismatchStreak = Math.max(0, data.itemDropMismatchStreak - 1);
+        }
+    }
+
+    public void checkItemPickup(EntityPickupItemEvent event) {
+        if (!plugin.isCheckDupeEnabled()) return;
+        if (!(event.getEntity() instanceof Player player)) return;
+        ItemStack item = event.getItem().getItemStack();
+        if (item == null || item.getType() == Material.AIR) return;
+        if (item.getAmount() < 1 || item.getAmount() > item.getMaxStackSize()) {
+            event.setCancelled(true);
+            player.updateInventory();
+            plugin.logToFile(player.getName(), "CHECK:Dupe blocked invalid picked-up stack");
+        }
+    }
+
+    public void checkDripleafPlace(BlockPlaceEvent event, PlayerData data) {
+        if (!plugin.isCheckDupeEnabled()) return;
+        Block block = event.getBlock();
+        if (block.getType() != Material.SMALL_DRIPLEAF) return;
+        if (!(block.getBlockData() instanceof SmallDripleaf dripleaf)) return;
+        if (dripleaf.getHalf() != Bisected.Half.TOP) return;
+
+        Block partner = block.getRelative(BlockFace.DOWN);
+        if (partner.getType() == Material.SMALL_DRIPLEAF
+                && partner.getBlockData() instanceof SmallDripleaf lower
+                && lower.getHalf() == Bisected.Half.BOTTOM) return;
+
+        event.setCancelled(true);
+        if (data == null) return;
+        data.inventoryResyncUntil = System.currentTimeMillis() + 500L;
+        data.dupeViolations++;
+        plugin.logToFile(event.getPlayer().getName(),
+                "CHECK:Dupe blocked malformed small dripleaf placement");
+        if (plugin.getDupeSeverity() >= 6) {
+            plugin.punishPlayer(event.getPlayer(), "item duplication", data.dupeViolations);
+        }
     }
 }

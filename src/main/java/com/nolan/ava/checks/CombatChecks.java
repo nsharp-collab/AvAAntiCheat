@@ -4,6 +4,7 @@ import com.nolan.ava.AvAAntiCheat;
 import com.nolan.ava.data.PlayerData;
 import com.nolan.ava.util.PingUtils;
 import com.nolan.ava.util.PredictionUtils;
+import com.nolan.ava.prediction.PredictionEngine;
 import org.bukkit.ChatColor;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
@@ -366,6 +367,11 @@ public class CombatChecks {
             maxReach += 0.35;
         }
         maxReach += (5 - plugin.getCombatSeverity()) * 0.08;
+        maxReach += PredictionEngine.getLagMargin(ping, PingUtils.getServerTps(), plugin.getCombatSeverity());
+
+        // Apply prediction lag uncertainty
+        double predictabilityMargin = Math.min(1.0, PredictionEngine.getPlayerPredictability(attacker) * 0.5);
+        maxReach += predictabilityMargin;
 
         if (distEye > maxReach + 0.15 && angleDeg <= REACH_MAX_FOV_DEGREES) {
             data.reachViolations++;

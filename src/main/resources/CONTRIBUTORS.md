@@ -16,6 +16,7 @@ These are the people responsible for the core maintenance and direction of the p
 Special thanks to everyone who has submitted Pull Requests, fixed bugs, and added new features.
 
 * [@anomalytty-coder](https://github.com/anomalytty-coder)
+* Jesse Bauer — prediction and modular check development
 
 ## Documentation & Design
 

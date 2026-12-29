@@ -1,22 +1,23 @@
 /*
-- Copyright 2025-2026 AvA-Anti-Cheat Contributers
--
-- Licensed under the Apache License, Version 2.0 (the "License");
-- you may not use this file except in compliance with the License.
-- You may obtain a copy of the License at
--
-- http://www.apache.org/licenses/LICENSE-2.0
--
-- Unless required by applicable law or agreed to in writing, software
-- distributed under the License is distributed on an "AS IS" BASIS,
-- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-- See the License for the specific language governing permissions and
-- limitations under the License.
+* Copyright 2025-2026 AvA-Anti-Cheat Contributers
+*
+* Licensed under the Apache License, Version 2.0 (the "License");
+* you may not use this file except in compliance with the License.
+* You may obtain a copy of the License at
+*
+* http://www.apache.org/licenses/LICENSE-2.0
+*
+* Unless required by applicable law or agreed to in writing, software
+* distributed under the License is distributed on an "AS IS" BASIS,
+* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+* See the License for the specific language governing permissions and
+* limitations under the License.
 */
 package com.nolan.ava.checks;
 
 import com.nolan.ava.AvAAntiCheat;
 import com.nolan.ava.data.PlayerData;
+import com.nolan.ava.prediction.PredictionEngine;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -225,7 +226,11 @@ public class PacketChecks {
         boolean serverLikelyGround = MovementChecks.isServerOnGround(player);
         if (clientOnGround != serverLikelyGround) {
             data.onGroundMismatchStreak++;
-            if (data.onGroundMismatchStreak >= ON_GROUND_MISMATCH_THRESHOLD) {
+            int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
+            double lagMargin = PredictionEngine.getLagMargin(ping,
+                    com.nolan.ava.util.PingUtils.getServerTps(), 5);
+            int mismatchThreshold = ON_GROUND_MISMATCH_THRESHOLD + (int) Math.round(lagMargin * 50.0);
+            if (data.onGroundMismatchStreak >= mismatchThreshold) {
                 plugin.logToFile(player.getName(),
                         "EXPERIMENTAL PacketChecks (Bukkit fallback) onGround mismatch streak="
                                 + data.onGroundMismatchStreak
@@ -247,7 +252,11 @@ public class PacketChecks {
             boolean micro = !duplicate && (dx + dy + dz) < EPS_MICRO;
             if (duplicate || micro) {
                 data.duplicateMoveStreak++;
-                if (data.duplicateMoveStreak >= DUPLICATE_MOVE_THRESHOLD) {
+                int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
+                double lagMargin = PredictionEngine.getLagMargin(ping,
+                        com.nolan.ava.util.PingUtils.getServerTps(), 5);
+                int duplicateThreshold = DUPLICATE_MOVE_THRESHOLD + (int) Math.round(lagMargin * 40.0);
+                if (data.duplicateMoveStreak >= duplicateThreshold) {
                     plugin.logToFile(player.getName(),
                             "EXPERIMENTAL PacketChecks (Bukkit fallback) duplicate/micro move streak="
                                     + data.duplicateMoveStreak

@@ -51,6 +51,7 @@ enabled-checks:
   # Without PacketEvents (or on a non-1.21.11 server), hooks stay inactive; Bukkit checks still run.
   packet: false
   # Experimental move simulator — leave false unless testing.
+  # Uses modular vertical, horizontal, and lag prediction math.
   move-simulator: false
 
 # Extra checks. Each line is one check: true = on, false = off.
