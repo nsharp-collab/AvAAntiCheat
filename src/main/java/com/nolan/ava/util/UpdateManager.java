@@ -1,18 +1,18 @@
 /*
- * Copyright 2025-2026 AvA-Anti-Cheat Contributers 
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- * http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
+- Copyright 2025-2026 AvA-Anti-Cheat Contributers
+-
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
+-
+- http://www.apache.org/licenses/LICENSE-2.0
+-
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
+*/
 
 package com.nolan.ava.util;
 
@@ -33,11 +33,6 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.Locale;
 
-/**
- * Checks GitHub for a newer release, optionally auto-downloads it into the
- * server's /update folder so it applies on next restart. Downloads are only
- * installed when the local SHA-256 matches the digest published on GitHub.
- */
 public class UpdateManager {
 
     private static final String GITHUB_VERSION_URL = "https://raw.githubusercontent.com/nsharp-collab/AvAAntiCheat/refs/heads/main/version.txt";
@@ -50,17 +45,27 @@ public class UpdateManager {
     private final String currentVersion;
     private final String acPrefix;
 
+    private boolean checkUpdatesEnabled;
     private boolean autoUpdateEnabled;
     private boolean updateAvailable = false;
     private String latestVersion;
     private String changelog = "No changelog available.";
 
-    public UpdateManager(AvAAntiCheat plugin, String currentVersion, String acPrefix, boolean autoUpdateEnabled) {
+    public UpdateManager(AvAAntiCheat plugin, String currentVersion, String acPrefix, boolean checkUpdatesEnabled, boolean autoUpdateEnabled) {
         this.plugin = plugin;
         this.currentVersion = currentVersion;
         this.latestVersion = currentVersion;
         this.acPrefix = acPrefix;
+        this.checkUpdatesEnabled = checkUpdatesEnabled;
         this.autoUpdateEnabled = autoUpdateEnabled;
+    }
+
+    public void setCheckUpdatesEnabled(boolean checkUpdatesEnabled) {
+        this.checkUpdatesEnabled = checkUpdatesEnabled;
+    }
+
+    public boolean isCheckUpdatesEnabled() {
+        return checkUpdatesEnabled;
     }
 
     public void setAutoUpdateEnabled(boolean autoUpdateEnabled) {
@@ -84,15 +89,17 @@ public class UpdateManager {
     }
 
     public void checkVersionAndDownload() {
+        if (!checkUpdatesEnabled) return;
+
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
             try {
                 try (InputStream in = new URL(GITHUB_VERSION_URL).openStream();
-                     BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
                     latestVersion = reader.readLine();
                 }
 
                 try (InputStream in = new URL(GITHUB_CHANGELOG_URL).openStream();
-                     BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
+                BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
                     StringBuilder changelogBuilder = new StringBuilder();
                     String line;
                     while ((line = reader.readLine()) != null) {
@@ -144,13 +151,9 @@ public class UpdateManager {
         return false;
     }
 
-    /**
-     * Strip non-numeric prefixes like DEV- so DEV-1.9.5 compares as 1.9.5.
-     */
     static String normalizeVersion(String version) {
         if (version == null) return "0";
         String v = version.trim();
-        // Drop leading letters/hyphens until we hit a digit (handles DEV-1.9.5-SPLIT)
         int i = 0;
         while (i < v.length() && !Character.isDigit(v.charAt(i))) {
             i++;
@@ -212,8 +215,8 @@ public class UpdateManager {
             plugin.getLogger().info("The new version will automatically apply on the next server restart.");
 
             Bukkit.getScheduler().runTask(plugin, () -> Bukkit.broadcast(
-                    acPrefix + ChatColor.GREEN + "Plugin update " + latestVersion + " is ready. Restart the server to apply.",
-                    "ava.admin"));
+                acPrefix + ChatColor.GREEN + "Plugin update " + latestVersion + " is ready. Restart the server to apply.",
+                "ava.admin"));
 
         } catch (Exception e) {
             plugin.getLogger().severe("Auto-download failed: " + e.getMessage());
@@ -230,10 +233,9 @@ public class UpdateManager {
         IOException last = null;
         for (String url : new String[]{GITHUB_SHA256_URL, GITHUB_SHA256_FALLBACK_URL}) {
             try (InputStream in = new URL(url).openStream();
-                 BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
+            BufferedReader reader = new BufferedReader(new InputStreamReader(in))) {
                 String line = reader.readLine();
                 if (line == null) continue;
-                // Accept either bare hex or "hex  filename" (sha256sum format)
                 String token = line.trim().split("\\s+")[0].toLowerCase(Locale.ROOT);
                 if (token.matches("[0-9a-f]{64}")) {
                     return token;

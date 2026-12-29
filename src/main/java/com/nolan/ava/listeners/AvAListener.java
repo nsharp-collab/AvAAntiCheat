@@ -20,6 +20,8 @@ import com.nolan.ava.AvAAntiCheat;
 import com.nolan.ava.checks.ChatCheck;
 import com.nolan.ava.checks.CombatChecks;
 import com.nolan.ava.checks.DupeCheck;
+import com.nolan.ava.checks.ExtraChecks;
+import com.nolan.ava.checks.LagChecks;
 import com.nolan.ava.checks.MoveSimulator;
 import com.nolan.ava.checks.MovementChecks;
 import com.nolan.ava.checks.PacketChecks;
@@ -45,14 +47,20 @@ import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerAnimationType;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.entity.EntityShootBowEvent;
+import org.bukkit.event.server.TabCompleteEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRegisterChannelEvent;
 import org.bukkit.event.player.PlayerRiptideEvent;
@@ -80,6 +88,8 @@ public class AvAListener implements Listener, PluginMessageListener {
     private final DupeCheck dupeCheck;
     private final PacketChecks packetChecks;
     private final MoveSimulator moveSimulator;
+    private final ExtraChecks extraChecks;
+    private final LagChecks lagChecks;
     /** Brand often arrives before PlayerJoinEvent creates PlayerData on 1.20.2+. */
     private final Map<UUID, String> pendingClientBrands = new ConcurrentHashMap<>();
  
@@ -88,7 +98,9 @@ public class AvAListener implements Listener, PluginMessageListener {
                        CombatChecks combatChecks,
                        ChatCheck chatCheck,
                        PacketChecks packetChecks,
-                       MoveSimulator moveSimulator) {
+                       MoveSimulator moveSimulator,
+                       ExtraChecks extraChecks,
+                       LagChecks lagChecks) {
         this.plugin = plugin;
         this.movementChecks = movementChecks;
         this.combatChecks = combatChecks;
@@ -96,6 +108,8 @@ public class AvAListener implements Listener, PluginMessageListener {
         this.dupeCheck = new DupeCheck(plugin);
         this.packetChecks = packetChecks;
         this.moveSimulator = moveSimulator;
+        this.extraChecks = extraChecks;
+        this.lagChecks = lagChecks;
     }
  
     @Override
@@ -156,6 +170,9 @@ public class AvAListener implements Listener, PluginMessageListener {
  
         Player player = event.getPlayer();
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
+        if (data != null) {
+            extraChecks.onCommand(player, data, event.getMessage());
+        }
  
         if (data != null && data.isInCombat()) {
             String command = event.getMessage().toLowerCase(java.util.Locale.ROOT).trim();
@@ -204,7 +221,6 @@ public class AvAListener implements Listener, PluginMessageListener {
         }
         data.scaffoldPlaceCount++;
  
-        int ping = com.nolan.ava.util.PingUtils.getPlayerPing(player);
         int placeCap = 12 + Math.min(8, ping / 50);
         if (data.scaffoldPlaceCount > placeCap) {
             data.scaffoldViolations++;
@@ -231,6 +247,7 @@ public class AvAListener implements Listener, PluginMessageListener {
         PlayerData data = plugin.getPlayerData(player.getUniqueId());
         if (data != null) {
             dupeCheck.checkInventoryClick(event, data);
+            extraChecks.onInventoryClick(event, data);
  
             if (player.isSprinting() && !player.isFlying() && !player.isGliding()) {
                 handleInventoryWalk(event, player, data);
@@ -353,6 +370,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             ip = player.getAddress().getHostString();
         }
         plugin.logToFile(player.getName(), "Player joined (IP: " + ip + ", Brand: " + joined.clientBrand + ")");
+        extraChecks.onJoin(player, joined);
  
         // Brand can also arrive slightly after join; retry briefly if still unknown.
         if (isUnknownBrand(joined.clientBrand)) {
@@ -422,6 +440,7 @@ public class AvAListener implements Listener, PluginMessageListener {
         }
         data.extendTeleportExempt(graceMs);
         data.flyViolations = 0;
+        extraChecks.onTeleport(player, data);
         data.speedViolations = Math.max(0, data.speedViolations - 1);
         data.spiderTicks = 0;
         moveSimulator.applyKnockbackHint(data, player.getVelocity());
@@ -443,6 +462,10 @@ public class AvAListener implements Listener, PluginMessageListener {
             movementChecks.checkFlight(event, data);
             movementChecks.checkSpeed(event, data);
             movementChecks.checkPhase(event, data);
+ 
+            combatChecks.checkScaffold(player, data);
+            extraChecks.onMove(event, data);
+            lagChecks.onMove(event, data);
  
             // Experimental packet Bukkit fallback — no-op when disabled / PE hooks active
             packetChecks.onPlayerMove(event, data);
@@ -546,6 +569,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             data.extendVelocityExempt(durationMs);
             data.flyViolations = 0;
             moveSimulator.applyKnockbackHint(data, vel);
+            extraChecks.onVelocity(event, data);
         }
     }
  
@@ -565,6 +589,7 @@ public class AvAListener implements Listener, PluginMessageListener {
         if (data == null) return;
  
         data.lastSwingTime = System.currentTimeMillis();
+        extraChecks.onSwing(player, data);
     }
  
     @EventHandler
@@ -574,6 +599,7 @@ public class AvAListener implements Listener, PluginMessageListener {
             PlayerData victimData = plugin.getPlayerData(victim.getUniqueId());
             if (victimData != null) {
                 victimData.extendVelocityExempt(Math.min(800L, Math.max(250L, (long) (event.getFinalDamage() * 45))));
+                victimData.lagDamageMs = System.currentTimeMillis();
  
                 String damagerType = event.getDamager().getType().name();
                 if (damagerType.contains("BREEZE") || damagerType.contains("WIND_CHARGE")) {
@@ -609,8 +635,12 @@ public class AvAListener implements Listener, PluginMessageListener {
                 } else if (event.getCause() == EntityDamageEvent.DamageCause.ENTITY_ATTACK) {
                     combatChecks.checkAttackSpeed(attacker, attackerData);
                     combatChecks.checkAttackSequence(attacker, attackerData);
+                    combatChecks.checkKillauraAngle(attacker, event.getEntity(), attackerData);
+                    combatChecks.checkMultiAngleAura(attacker, event.getEntity(), attackerData);
+                    combatChecks.checkBlindHit(attacker, event.getEntity(), attackerData);
                     combatChecks.checkReachAndLos(attacker, event.getEntity(), attackerData);
                     combatChecks.checkMultiHit(attacker, event.getEntity(), attackerData);
+                    extraChecks.onAttack(attacker, event.getEntity(), attackerData);
                 }
                 attackerData.lastDamageTime = now;
             }
@@ -696,7 +726,7 @@ public class AvAListener implements Listener, PluginMessageListener {
  
         if (data != null && data.combatBossBar != null) {
             data.combatBossBar.removeAll();
-            data.comcombatBossBar = null;
+            data.combatBossBar = null;
         }
  
         if (plugin.isCheckCombatEnabled() && (plugin.getCurrentAntiCheatMode() == 1 || plugin.getCurrentAntiCheatMode() == 3)) {
@@ -735,5 +765,47 @@ public class AvAListener implements Listener, PluginMessageListener {
     @EventHandler
     public void onItemPickup(EntityPickupItemEvent event) {
         dupeCheck.checkItemPickup(event);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onExtraBlockBreak(BlockBreakEvent event) {
+        PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
+        if (data != null) extraChecks.onBlockBreak(event, data);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onExtraDrop(PlayerDropItemEvent event) {
+        PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
+        if (data != null) extraChecks.onDrop(event, data);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onExtraShootBow(EntityShootBowEvent event) {
+        if (event.getEntity() instanceof Player) {
+            PlayerData data = plugin.getPlayerData(event.getEntity().getUniqueId());
+            if (data != null) extraChecks.onShootBow(event, data);
+        }
+    }
+
+    @EventHandler
+    public void onExtraTabComplete(TabCompleteEvent event) {
+        if (event.getSender() instanceof Player) {
+            PlayerData data = plugin.getPlayerData(((Player) event.getSender()).getUniqueId());
+            if (data != null) extraChecks.onTabComplete(event, data);
+        }
+    }
+
+    @EventHandler
+    public void onExtraItemHeld(PlayerItemHeldEvent event) {
+        PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
+        if (data != null) extraChecks.onItemHeld(event, data);
+    }
+
+    @EventHandler
+    public void onExtraInteract(PlayerInteractEvent event) {
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK
+                && event.getAction() != Action.LEFT_CLICK_BLOCK) return;
+        PlayerData data = plugin.getPlayerData(event.getPlayer().getUniqueId());
+        if (data != null) extraChecks.onInteract(event, data);
     }
 }

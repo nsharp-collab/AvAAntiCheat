@@ -33,8 +33,6 @@ import java.util.List;
 import java.util.Set;
 
 
-// Handles /ac (status/start/stop/perf/mods/info/debug/kick/checkop/reload)
-
 public class ACCommandExecutor implements CommandExecutor {
 
     private final AvAAntiCheat plugin;
